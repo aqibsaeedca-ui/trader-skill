@@ -414,6 +414,24 @@ def node_rows(res, name, symbol):
     return dict(name=name, symbol=symbol, price=price, nodes=nodes, direction=direction, score=score, total=total, asof=md.utc_iso(res["asof"]))
 
 
+def sizing_check(equity, profile, limits, atr):
+    """Can the smallest lot the broker allows be inside the per-trade risk limit at typical stop distances? Uses the saved (possibly placeholder) broker values."""
+    if not equity or equity <= 0:
+        return None
+    c = risk.costs(spread=profile["spread"], slippage=profile["slippage"], commission_per_lot=profile["commission_per_lot"])
+    spec = orders.spec_of(profile)
+    cpu = risk.round_trip_cost_per_unit(c, spec)
+    oz = profile["min_lot"] * profile["units_per_lot"]
+    limit = equity * limits["risk_pct"] / 100.0
+    rows = []
+    for label, mult in (("half an hourly ATR", 0.5), ("one hourly ATR", 1.0), ("two hourly ATR", 2.0)):
+        dist = atr * mult
+        loss = oz * (dist + cpu)
+        rows.append(dict(label=label, distance=dist, risk=loss, pct=loss / equity * 100.0, ok=loss <= limit + 1e-9))
+    return dict(equity=equity, risk_pct=limits["risk_pct"], risk_usd=limit, aggregate_usd=equity * limits["max_aggregate_risk_pct"] / 100.0, daily_usd=equity * limits["daily_loss_pct"] / 100.0,
+                min_lot=profile["min_lot"], oz=oz, rows=rows, fits_any=any(r["ok"] for r in rows), verified=bool(profile.get("verified")))
+
+
 def upcoming_list(now, events):
     """What comes next, soonest first: bar closes, session opens, the next high-impact event."""
     out = []
@@ -544,7 +562,7 @@ def build(now=None, light=False, bars=None, res=None, events=None, quote=None, s
     except Exception:
         record = dict(resolved=0, wins=0, losses=0, open=0, mean_r=None)
     terminal = dict(gold=node_rows(res, "GOLD", SYMBOL), bitcoin=node_rows(res_btc, "BITCOIN", "BTC-USD"), upcoming=upcoming_list(now, events))
-    doc.update(terminal=terminal, record=record)
+    doc.update(terminal=terminal, record=record, sizing=sizing_check(state["equity"] if known else None, profile, limits, s1["atr"]))
     doc.update(structure=structure, levels=levels, strategies=strategies, final=final, gates=out["gates"], research_candidate=research, plans=plans[-10:][::-1],
                portfolio=dict(equity=state["equity"], equity_entered=known, positions=len(state["positions"]), pending=len(state["pending"]), realised_today=state["realised_today"], limits=limits, account=account),
                sources=dict(research="GC=F via Yahoo, delayed", executable="broker quote file (trader/broker_quote.json), written by the MT5 project or typed on the page", news="stored official calendar (trader/events)"),
