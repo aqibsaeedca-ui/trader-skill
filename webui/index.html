@@ -31,6 +31,8 @@ nav h2{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--
 .tguards{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.tchip{font-size:12px;border:1px solid #2a3344;border-radius:999px;padding:3px 10px;background:#0b0f18;color:#cdd5e0}
 .tchip.ok{border-color:#1f6b4d;color:#3ddc97}.tchip.bad{border-color:#7a2a33;color:#ff8a95}.tchip b{letter-spacing:.08em;font-size:10px;color:#8a94a3;margin-right:4px}
 .tdet{margin-top:14px}
+.tsec{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--mute);margin:14px 2px 2px;font-weight:700}
+.tq td.sub{font-size:12px;line-height:1.4;max-width:380px}
 .tbook{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;margin:10px 0}
 .tlad{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:8px 0}
 .tbr{position:relative;display:flex;justify-content:space-between;font-size:12px;padding:2px 6px;font-variant-numeric:tabular-nums}
@@ -1563,9 +1565,9 @@ function showCC(){
     '<div class="rs-meta"><button class="run" id="ccgo" type="button">ANALYSE GOLD &amp; GENERATE PLAN</button><span class="chip" id="ccstamp">not analysed yet</span></div><div id="ccbody"></div></div>';
   $('#ccgo').onclick = () => ccLoad(false);
   ccLoad(false);
-  bookLoad('GC=F'); bookLoad('BTC-USD');
+  bookLoad('GC=F'); bookLoad('BTC-USD'); quantLoad();
   let sec = 0;
-  alertTimer = setInterval(() => { if (!$('#ccbody')) return; ccTick(); sec++; if (sec % 5 === 0) bookLoad('BTC-USD'); if (window.ccNextAt && Date.now() >= window.ccNextAt) ccLoad(true); }, 1000);
+  alertTimer = setInterval(() => { if (!$('#ccbody')) return; ccTick(); sec++; if (sec % 5 === 0) bookLoad('BTC-USD'); if (sec % 60 === 0) quantLoad(); if (window.ccNextAt && Date.now() >= window.ccNextAt) ccLoad(true); }, 1000);
 }
 let ccBusy = false;
 async function ccLoad(light){
@@ -1581,7 +1583,7 @@ async function ccLoad(light){
     $('#ccstamp').textContent = (cc.light ? 'live data' : 'analysed') + ' ' + String(cc.created).replace('T', ' ').slice(0, 19) + ' UTC';
     $('#ccbody').innerHTML = renderCC(cc);
     const q = $('#ccquote'); if (q) q.onsubmit = ccQuote;
-    window.ccNextAt = Date.now() + 15000; ccBookRender(); ccTick();
+    window.ccNextAt = Date.now() + 15000; ccBookRender(); ccQuantRender(); ccTick();
   } catch (e) { $('#ccbody').innerHTML = '<div class="note err">Could not reach the console: ' + esc(e.message) + '</div>'; }
   finally { if (!light) ccBusy = false; if (btn) { btn.disabled = false; btn.innerHTML = 'ANALYSE GOLD &amp; GENERATE PLAN'; } }
 }
@@ -1592,6 +1594,33 @@ async function ccQuote(e){
     const j = await r.json(); if (!r.ok) throw new Error(j.error || 'error');
     ccLoad(false);
   } catch (err) { $('#ccqmsg').textContent = 'Not saved: ' + err.message; }
+}
+window.ccQuant = null;
+async function quantLoad(){
+  try { const r = await fetch('/api/quant'); const j = await r.json(); window.ccQuant = r.ok ? j : {error: j.error || 'error'}; } catch (e) { window.ccQuant = {error: e.message}; }
+  ccQuantRender();
+}
+function ccQuantRender(){
+  const box = $('#ccquant'); if (!box) return;
+  const Q = window.ccQuant;
+  if (!Q) { box.innerHTML = '<div class="rs-card"><h4>Quant statistics</h4><div class="sub">Loading…</div></div>'; return; }
+  if (Q.error) { box.innerHTML = '<div class="rs-card"><h4>Quant statistics</h4><div class="note err">' + esc(Q.error) + '</div></div>'; return; }
+  const N = (v, dp = 2) => v == null ? 'n/a' : Number(v).toLocaleString('en-US', {minimumFractionDigits: dp, maximumFractionDigits: dp});
+  const P = (v, dp = 1) => v == null ? 'n/a' : N(v * 100, dp) + '%';
+  const cards = Q.markets.map(m => {
+    if (m.error) return '<div class="rs-card"><h4>' + esc(m.name) + '</h4><div class="note err">' + esc(m.error) + '</div></div>';
+    const rows = [
+      ['Volatility (20 day, yearly)', P(m.volatility.vol20), m.volatility.reading],
+      ['Ordinary day / hour move', N(m.typical_move.daily_1sd) + ' / ' + N(m.typical_move.hourly_1sd), m.typical_move.reading],
+      ['Stretch (z-score vs 20-day average)', N(m.stretch.z20, 1), m.stretch.reading],
+      ['Trend (60-day drift t-stat)', N(m.trend.t_stat, 1), m.trend.reading],
+      ['Persistence (daily / hourly)', m.persistence.label_daily.split(' (')[0] + ' / ' + m.persistence.label_hourly.split(' (')[0], m.persistence.reading],
+      ['1-day 95% historical fall', N(m.tails.var95_pct, 1) + '%', m.tails.reading],
+      ['Position in the year', N(m.position.drawdown_pct, 1) + '% from high', m.position.reading]];
+    return '<div class="rs-card"><h4>' + esc(m.name) + '</h4><div class="sub">Price ' + N(m.price) + ' as of ' + esc(String(m.asof).replace('T', ' ')) + '</div><table class="in-t tq"><tr><th>Measure</th><th>Value</th><th>What it says</th></tr>' +
+      rows.map(r => '<tr><td>' + esc(r[0]) + '</td><td><b>' + esc(r[1]) + '</b></td><td class="sub">' + esc(r[2]) + '</td></tr>').join('') + '</table><div class="sub">' + esc(m.caution) + '</div></div>';
+  }).join('');
+  box.innerHTML = '<div class="tsec">Quant statistics</div><div class="tbook">' + cards + '</div><div class="sub">' + esc(Q.note) + ' A statistic is only called structure when it is more than two standard errors from a random series; none of these feed the decision.</div>';
 }
 window.ccBooks = {};
 async function bookLoad(sym){
@@ -1706,7 +1735,7 @@ function renderCC(d){
   const fmtc = t => { const s2 = Math.max(0, Math.round(t - now)), h = Math.floor(s2 / 3600), m2 = Math.floor((s2 % 3600) / 60); return h ? h + ' h ' + m2 + ' min' : m2 + ' min'; };
   const nextHTML = '<div class="rs-card"><h4>What\'s next</h4><table class="in-t">' + T.upcoming.map(u => '<tr><td>' + esc(u.name) + '</td><td>' + (u.ts ? 'in ' + fmtc(u.ts) : esc(u.note || 'n/a')) + '</td></tr>').join('') + '</table></div>';
   const why = '<div class="rs-card"><h4>Why ' + esc(dec) + '?</h4>' + (f.reasons.length ? '<ul>' + f.reasons.map(r => '<li>' + esc(r) + '</li>').join('') + '</ul>' : '') + '<div class="sub">Every check is listed under Details.</div></div>';
-  return price + answer + acct + stage + howto + guards + '<div id="ccbook"></div><div class="rs-grid">' + (sizeCard || '') + nextHTML + why + '</div><details class="tdet"><summary><b>Details: market, session, news, structure, strategies and every check</b></summary>' + renderCCDetails(d) + '</details>';
+  return price + answer + acct + stage + howto + guards + '<div id="ccbook"></div><div id="ccquant"></div><div class="rs-grid">' + (sizeCard || '') + nextHTML + why + '</div><details class="tdet"><summary><b>Details: market, session, news, structure, strategies and every check</b></summary>' + renderCCDetails(d) + '</details>';
 }
 function renderCCDetails(d){
   const N = (v, dp = 2) => v == null ? 'n/a' : Number(v).toFixed(dp);
