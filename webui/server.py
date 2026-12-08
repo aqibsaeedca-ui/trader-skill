@@ -24,6 +24,7 @@ import backtester  # noqa: E402
 import command_centre  # noqa: E402
 import gold_watch  # noqa: E402
 import journal  # noqa: E402
+import orderbook  # noqa: E402
 import ml  # noqa: E402
 import orders  # noqa: E402
 import paper  # noqa: E402
@@ -567,6 +568,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, pending.paper_view())
         if path == "/api/policy":
             return self._json(200, strategy_policy.load())
+        if path == "/api/depth":
+            import urllib.parse
+            sym = urllib.parse.unquote(dict(x.split("=", 1) for x in query.split("&") if "=" in x).get("symbol", "BTC-USD"))[:12]
+            return self._json(200, orderbook.fetch(sym))
         if path == "/api/gold/command-centre":
             try:
                 return self._json(200, command_centre.build(light="light=1" in query.split("&")))
