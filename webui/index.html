@@ -18,6 +18,19 @@ h1{font-size:16px;margin:0}
 nav{border-right:1px solid var(--line);padding:10px;background:var(--panel);overflow:auto}
 nav h2{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin:14px 6px 4px}
 #ccbody .rs-card,#ccbody details,#ccbody .rs-hero{overflow-x:auto;max-width:100%}
+.tstrip{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0}
+.tcell{background:#0b0f18;border:1px solid #1b2230;border-radius:10px;padding:8px 10px;color:#e8edf5}
+.tcell .tk{font-size:10px;letter-spacing:.12em;color:#8a94a3}.tcell .tv{font-size:20px;font-weight:700;margin-top:2px}.tcell .ts{font-size:11px;color:#6b7686}
+.tstage{background:radial-gradient(ellipse at center,#0d1424 0%,#05070d 70%);border:1px solid #1b2230;border-radius:14px;padding:4px}
+.tstage svg{display:block;width:100%;height:auto}
+.tdot{animation:ttw 4s ease-in-out infinite}.tcore{animation:tpulse 6s ease-in-out infinite}.tcore2{animation:tpulse 4s ease-in-out infinite}
+.tflow{animation:tmove 1.6s linear infinite}
+@keyframes ttw{0%,100%{opacity:.15}50%{opacity:.95}}@keyframes tpulse{0%,100%{opacity:.25}50%{opacity:.5}}@keyframes tmove{to{stroke-dashoffset:-19}}
+@media (prefers-reduced-motion:reduce){.tdot,.tcore,.tcore2,.tflow{animation:none}}
+.tleg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:11px;color:var(--mute);margin:8px 2px}.tleg i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.tguards{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.tchip{font-size:12px;border:1px solid #2a3344;border-radius:999px;padding:3px 10px;background:#0b0f18;color:#cdd5e0}
+.tchip.ok{border-color:#1f6b4d;color:#3ddc97}.tchip.bad{border-color:#7a2a33;color:#ff8a95}.tchip b{letter-spacing:.08em;font-size:10px;color:#8a94a3;margin-right:4px}
+.tdet{margin-top:14px}
 #ccbody .rs-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
 nav details.ng{margin:0}
 nav details.ng summary{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin:10px 6px 2px;cursor:pointer;list-style:none;user-select:none}
@@ -1521,12 +1534,14 @@ function showCC(){
   $('#main').innerHTML = '<div class="card"><h3>GOLD TRADING COMMAND CENTRE</h3><p>One analysis, one decision. Signal only: nothing here places an order. The decision comes from hard gates; if data, the broker quote, news, evidence or account risk are missing, the answer is NO TRADE.</p>' +
     '<div class="rs-meta"><button class="run" id="ccgo" type="button">ANALYSE GOLD &amp; GENERATE PLAN</button><span class="chip" id="ccstamp">not analysed yet</span></div><div id="ccbody"></div></div>';
   $('#ccgo').onclick = () => ccLoad(false);
-  ccLoad(true);
+  ccLoad(false);
   alertTimer = setInterval(() => { if ($('#ccbody')) ccLoad(true); }, 30000);
 }
+let ccBusy = false;
 async function ccLoad(light){
   const btn = $('#ccgo');
-  if (!light) { btn.disabled = true; btn.textContent = 'Analysing…'; }
+  if (light && (ccBusy || !cc)) return;                     // the cheap refresh only updates an analysis that already exists
+  if (!light) { if (ccBusy) return; ccBusy = true; btn.disabled = true; btn.textContent = 'Analysing…'; }
   try {
     const r = await fetch('/api/gold/command-centre' + (light ? '?light=1' : ''));
     const d = await r.json();
@@ -1537,7 +1552,7 @@ async function ccLoad(light){
     $('#ccbody').innerHTML = renderCC(cc);
     const q = $('#ccquote'); if (q) q.onsubmit = ccQuote;
   } catch (e) { $('#ccbody').innerHTML = '<div class="note err">Could not reach the console: ' + esc(e.message) + '</div>'; }
-  finally { if (btn) { btn.disabled = false; btn.innerHTML = 'ANALYSE GOLD &amp; GENERATE PLAN'; } }
+  finally { if (!light) ccBusy = false; if (btn) { btn.disabled = false; btn.innerHTML = 'ANALYSE GOLD &amp; GENERATE PLAN'; } }
 }
 async function ccQuote(e){
   e.preventDefault();
@@ -1548,6 +1563,65 @@ async function ccQuote(e){
   } catch (err) { $('#ccqmsg').textContent = 'Not saved: ' + err.message; }
 }
 function renderCC(d){
+  const N = (v, dp = 2) => v == null ? 'n/a' : Number(v).toFixed(dp);
+  const R = v => v == null ? 'n/a' : (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(2) + 'R';
+  const T = d.terminal;
+  if (!T || !d.final) return '<div class="note">Running the analysis…</div>' + renderCCDetails(d);
+  const f = d.final, pf = d.portfolio, rec = d.record || {resolved: 0, wins: 0, losses: 0};
+  const col = {bullish: '#3ddc97', bearish: '#ff5d6c', neutral: '#8a94a3'};
+  const word = {bullish: 'BULLISH', bearish: 'BEARISH', neutral: 'NEUTRAL'};
+  const dec = f.decision, decCol = dec === 'BUY' ? '#3ddc97' : dec === 'SELL' ? '#ff5d6c' : '#f5b84a';
+  const failed = d.gates.filter(g => g.status === 'fail' || g.status === 'unknown').length;
+  const now = Date.now() / 1000;
+  const eq = pf.equity_entered ? N(pf.equity, 2) : 'not entered';
+  const strip = [['EQUITY', eq, pf.equity_entered ? 'entered by you' : 'enter it in the portfolio'], ['TODAY', (pf.realised_today >= 0 ? '+' : '−') + N(Math.abs(pf.realised_today), 2), 'realised'],
+    ['OPEN', pf.positions + ' / ' + pf.pending, 'positions / waiting orders'], ['AT RISK', pf.account && pf.account.open_risk != null ? N(pf.account.open_risk, 2) : '0.00', 'limit ' + pf.limits.max_aggregate_risk_pct + '% of equity'],
+    ['RECORD', rec.wins + 'W ' + rec.losses + 'L', rec.resolved + ' resolved plans' + (rec.mean_r != null ? ', ' + R(rec.mean_r) : '')], ['STATE', dec, 'signal only']];
+  const stripHTML = '<div class="tstrip">' + strip.map(s => '<div class="tcell"><div class="tk">' + esc(s[0]) + '</div><div class="tv"' + (s[0] === 'STATE' ? ' style="color:' + decCol + '"' : '') + '>' + esc(s[1]) + '</div><div class="ts">' + esc(s[2]) + '</div></div>').join('') + '</div>';
+  // stage: Gold nodes on the left, Bitcoin nodes on the right, the decision in the glowing core
+  const ys = [105, 195, 285, 375, 465], cx = 500, cy = 285;
+  let svg = '<defs><radialGradient id="cg"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".25" stop-color="' + decCol + '" stop-opacity=".55"/><stop offset="1" stop-color="' + decCol + '" stop-opacity="0"/></radialGradient></defs>';
+  svg += '<circle cx="' + cx + '" cy="' + cy + '" r="150" fill="url(#cg)" opacity=".35" class="tcore"/><circle cx="' + cx + '" cy="' + cy + '" r="92" fill="url(#cg)" opacity=".7" class="tcore2"/>';
+  for (let i = 0; i < 46; i++) { const a = (i * 137.5) * Math.PI / 180, r = 18 + (i * 7919 % 80); svg += '<circle cx="' + (cx + r * Math.cos(a)).toFixed(1) + '" cy="' + (cy + r * Math.sin(a)).toFixed(1) + '" r="' + (0.8 + (i % 3) * 0.6) + '" fill="#fff" class="tdot" style="animation-delay:' + ((i * 0.37) % 4).toFixed(2) + 's"/>'; }
+  const side = (m, x, left) => {
+    if (!m) { svg += '<text x="' + x + '" y="285" text-anchor="middle" fill="#8a94a3" font-size="13">Bitcoin analysis unavailable</text>'; return; }
+    svg += '<text x="' + (left ? 40 : 960) + '" y="48" text-anchor="' + (left ? 'start' : 'end') + '" fill="#cdd5e0" font-size="14" font-weight="700" letter-spacing="2">' + esc(m.name) + ' · ' + esc(m.symbol) + '</text>' +
+      '<text x="' + (left ? 40 : 960) + '" y="68" text-anchor="' + (left ? 'start' : 'end') + '" fill="' + (m.direction === 'BULLISH' ? col.bullish : m.direction === 'BEARISH' ? col.bearish : col.neutral) + '" font-size="12">market reads ' + esc(m.direction) + '</text>';
+    m.nodes.forEach((n, i) => {
+      const y = ys[i];
+      if (!n.available) { svg += '<line x1="' + x + '" y1="' + y + '" x2="' + cx + '" y2="' + cy + '" stroke="#8a94a3" stroke-width="1" stroke-dasharray="3 7" opacity=".3"/><circle cx="' + x + '" cy="' + y + '" r="20" fill="#0b0f18" stroke="#3a4352" stroke-dasharray="3 4"/><text x="' + x + '" y="' + (y + 4) + '" text-anchor="middle" fill="#6b7686" font-size="11">' + esc(n.tf) + '</text>'; return; }
+      const c = col[n.bias] || col.neutral, dir = n.sign, mkt = m.direction === 'BULLISH' ? 1 : m.direction === 'BEARISH' ? -1 : 0;
+      const agrees = dir !== 0 && dir === mkt;
+      const path = 'M' + x + ',' + y + ' C' + (x + (left ? 140 : -140)) + ',' + y + ' ' + (cx + (left ? -110 : 110)) + ',' + cy + ' ' + (cx + (left ? -40 : 40)) + ',' + cy;
+      svg += '<path d="' + path + '" fill="none" stroke="' + c + '" stroke-width="' + (agrees ? 3.2 : dir === 0 ? 1.2 : 1.4) + '" opacity="' + (agrees ? .85 : dir === 0 ? .4 : .5) + '"' + (!agrees && dir !== 0 ? ' stroke-dasharray="4 6"' : '') + '/>';
+      if (agrees) svg += '<path d="' + path + '" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-dasharray="1 18" class="tflow"/>';
+      const near = n.near ? Math.max(0, Math.min(1, 1 - n.near.dist_atr / 3)) : 0, R0 = 28, circ = 2 * Math.PI * R0;
+      svg += '<circle cx="' + x + '" cy="' + y + '" r="' + R0 + '" fill="none" stroke="#1b2230" stroke-width="3"/>';
+      if (near > 0) svg += '<circle cx="' + x + '" cy="' + y + '" r="' + R0 + '" fill="none" stroke="' + c + '" stroke-width="3" stroke-linecap="round" stroke-dasharray="' + (circ * near).toFixed(1) + ' ' + circ.toFixed(1) + '" transform="rotate(-90 ' + x + ' ' + y + ')"/>';
+      svg += '<circle cx="' + x + '" cy="' + y + '" r="20" fill="#0b0f18" stroke="' + c + '" stroke-width="' + (agrees ? 2.5 : 1.5) + '" style="filter:drop-shadow(0 0 ' + (agrees ? 9 : 3) + 'px ' + c + ')"/><text x="' + x + '" y="' + (y + 4) + '" text-anchor="middle" fill="#fff" font-size="12" font-weight="700">' + esc(n.tf) + '</text>';
+      const tx = left ? x - 44 : x + 44, an = left ? 'end' : 'start';
+      svg += '<text x="' + tx + '" y="' + (y - 3) + '" text-anchor="' + an + '" fill="' + c + '" font-size="12" font-weight="700" letter-spacing="1">' + word[n.bias] + '</text><text x="' + tx + '" y="' + (y + 12) + '" text-anchor="' + an + '" fill="#8a94a3" font-size="10.5">' + (n.near ? N(n.near.dist_atr, 1) + ' ATR from ' + n.near.side : 'no zone') + '</text>';
+    });
+  };
+  side(T.gold, 190, true);
+  side(T.bitcoin, 810, false);
+  svg += '<text x="' + cx + '" y="' + (cy - 4) + '" text-anchor="middle" fill="#fff" font-size="21" font-weight="800" letter-spacing="2" style="filter:drop-shadow(0 0 8px ' + decCol + ')">' + esc(dec) + '</text><text x="' + cx + '" y="' + (cy + 18) + '" text-anchor="middle" fill="#cdd5e0" font-size="11">' + failed + ' of ' + d.gates.length + ' checks block it</text>';
+  const stage = '<div class="tstage"><svg viewBox="0 0 1000 540" role="img" aria-label="Ten timeframe nodes around the decision core">' + svg + '</svg></div>';
+  const legend = '<div class="tleg"><span><i style="background:#3ddc97"></i>bullish chart</span><span><i style="background:#ff5d6c"></i>bearish chart</span><span><i style="background:#8a94a3"></i>neutral</span><span>thick glowing line with moving lights: agrees with the market\'s weighted direction</span><span>thin dashed: against it</span><span>thin: neutral</span><span>ring: how close price is to the nearest zone (full = at it)</span><span>amber core: no trade</span></div>';
+  // guards along the bottom
+  const q = d.market.quote, nw = d.news, s = d.session.classification;
+  const chip = (k, v, ok) => '<span class="tchip ' + (ok === true ? 'ok' : ok === false ? 'bad' : '') + '"><b>' + esc(k) + '</b> ' + esc(v) + '</span>';
+  const guards = '<div class="tguards">' + chip('NEWS', nw.status, nw.status === 'CLEAR') + chip('SESSION', s.label, s.session !== 'closed') + chip('SPREAD', q.status === 'ok' ? N(q.spread) : 'no broker quote', q.status === 'ok') +
+    chip('DATA', d.data.ok ? 'fresh' : 'stale', d.data.ok) + chip('QUOTE', q.status, q.status === 'ok') + chip('MODE', 'signal only', null) + '</div>';
+  // lower panels
+  const fmtc = t => { let s2 = Math.max(0, Math.round(t - now)), h = Math.floor(s2 / 3600), m2 = Math.floor((s2 % 3600) / 60); return h ? h + 'h ' + m2 + 'm' : m2 + 'm'; };
+  const nextHTML = '<div class="rs-card"><h4>What\'s next</h4><table class="in-t">' + T.upcoming.map(u => '<tr><td>' + esc(u.name) + '</td><td>' + (u.ts ? 'in ' + fmtc(u.ts) : esc(u.note || 'n/a')) + '</td></tr>').join('') + '</table></div>';
+  const book = (pf.positions + pf.pending) ? '<div class="sub">' + pf.positions + ' open position(s) and ' + pf.pending + ' waiting order(s) are counted in the risk limits.</div>' : '<div class="sub">No open positions or waiting orders are recorded.</div>';
+  const planCard = '<div class="rs-card"><h4>Trades and orders</h4>' + book + '<div class="sub">Today\'s closed trades: ' + (d.plans && d.plans.length ? d.plans.length + ' plan(s) logged' : 'none') + '. Planned plans move to Expired or Invalidated, never to executed: this console places no orders.</div></div>';
+  const why = '<div class="rs-card"><h4>Why ' + esc(dec) + '</h4>' + (f.reasons.length ? '<ul>' + f.reasons.map(r => '<li>' + esc(r) + '</li>').join('') + '</ul>' : '') + '<div class="sub">Gold: the console reads GC=F futures bars from Yahoo (delayed) for the charts; an executable XAUUSD price needs a fresh broker quote. Nodes describe the charts; they are not forecasts and each is not a separate trading engine.</div></div>';
+  return stripHTML + stage + legend + guards + '<div class="rs-grid">' + nextHTML + planCard + why + '</div><details class="tdet"><summary><b>Details: market, session, news, structure, strategies and the full check list</b></summary>' + renderCCDetails(d) + '</details>';
+}
+function renderCCDetails(d){
   const N = (v, dp = 2) => v == null ? 'n/a' : Number(v).toFixed(dp);
   const R = v => v == null ? 'n/a' : (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(2) + 'R';
   const hm = t => t ? String(t).replace('T', ' ').slice(0, 16) + ' UTC' : 'n/a';

@@ -385,6 +385,51 @@ def record_plan(plan, now, path=None):
     return True
 
 
+# ------------------------------------------------------------------ terminal view: ten nodes around a core ----------------------------------------------
+
+TF_NODES = (("15m", "15M"), ("1h", "1H"), ("4h", "4H"), ("1d", "1D"), ("1w", "1W"))
+
+
+def node_rows(res, name, symbol):
+    """Five nodes for one market from the existing multi-timeframe analysis: the bias of each chart and how near price is to its nearest zone.
+    The market's own direction is the weighted vote of those biases (weights 1, 1, 2, 3, 3). It is a description of the charts, not a forecast."""
+    if not res:
+        return None
+    price = res["price"]
+    nodes, score, total = [], 0.0, 0.0
+    for tf, label in TF_NODES:
+        c = res["setup"].get(tf)
+        if not c:
+            nodes.append(dict(tf=label, available=False))
+            continue
+        w = {"15m": 1, "1h": 1, "4h": 2, "1d": 3, "1w": 3}[tf]
+        zs = list(c["sup"]) + list(c["res"])
+        near = min(zs, key=lambda z: abs(z["mid"] - price)) if zs else None
+        sgn = 1 if c["bias"] == "bullish" else -1 if c["bias"] == "bearish" else 0
+        score += w * sgn
+        total += w
+        nodes.append(dict(tf=label, available=True, bias=c["bias"], weight=w, atr=c["atr"], sign=sgn,
+                          near=None if not near else dict(price=near["mid"], dist_atr=abs(near["mid"] - price) / c["atr"], side="support" if near["mid"] <= price else "resistance")))
+    direction = "BULLISH" if total and score >= 0.3 * total else "BEARISH" if total and score <= -0.3 * total else "MIXED"
+    return dict(name=name, symbol=symbol, price=price, nodes=nodes, direction=direction, score=score, total=total, asof=md.utc_iso(res["asof"]))
+
+
+def upcoming_list(now, events):
+    """What comes next, soonest first: bar closes, session opens, the next high-impact event."""
+    out = []
+    for name, step in (("Hourly bar closes", 3600), ("4-hour bar closes", 14400)):
+        out.append(dict(name=name, ts=(int(now // step) + 1) * step))
+    day = dt.datetime.fromtimestamp(now, dt.timezone.utc).date()
+    for d in (day, day + dt.timedelta(days=1), day + dt.timedelta(days=2)):
+        w = gs.windows_for_day(d)
+        for key, label in (("london", "London opens"), ("new_york", "New York opens")):
+            if w[key][0] > now and not any(o["name"] == label for o in out):
+                out.append(dict(name=label, ts=w[key][0]))
+    nxt = next((e for e in sorted(events or [], key=lambda e: e["ts"]) if e["importance"] == "high" and e["ts"] > now), None)
+    out.append(dict(name=(nxt["name"] if nxt else "Next high-impact event"), ts=nxt["ts"] if nxt else None, note=None if nxt else "none stored"))
+    return sorted(out, key=lambda o: (o["ts"] is None, o["ts"] or 0))
+
+
 # ------------------------------------------------------------------ gathering and the page document -------------------------------------------------
 
 def build(now=None, light=False, bars=None, res=None, events=None, quote=None, state=None, settings=None, plans_path=None, equity_known=None):
@@ -489,6 +534,17 @@ def build(now=None, light=False, bars=None, res=None, events=None, quote=None, s
                       signal_now=(dict(name=cand["name"], side=cand["side"], eligible=cand["evidence"]["grade"] == "A") if cand else None), research_signals=len(core_info.get("research", [])),
                       backtest_saved=bool(core_result),
                       rejected_reason=("No Gold strategy has passed validation, so none may produce a plan." if not (core_result or {}).get("eligible") else ""))
+    try:
+        res_btc = gi.analyse("BTC-USD")
+    except (Exception, SystemExit):
+        res_btc = None
+    try:
+        live = sc.summary(sc.load())["all"]
+        record = dict(resolved=live["resolved"], wins=live["counts"]["WIN"], losses=live["counts"]["LOSS"], open=live["counts"]["OPEN"], mean_r=live["mean_r"])
+    except Exception:
+        record = dict(resolved=0, wins=0, losses=0, open=0, mean_r=None)
+    terminal = dict(gold=node_rows(res, "GOLD", SYMBOL), bitcoin=node_rows(res_btc, "BITCOIN", "BTC-USD"), upcoming=upcoming_list(now, events))
+    doc.update(terminal=terminal, record=record)
     doc.update(structure=structure, levels=levels, strategies=strategies, final=final, gates=out["gates"], research_candidate=research, plans=plans[-10:][::-1],
                portfolio=dict(equity=state["equity"], equity_entered=known, positions=len(state["positions"]), pending=len(state["pending"]), realised_today=state["realised_today"], limits=limits, account=account),
                sources=dict(research="GC=F via Yahoo, delayed", executable="broker quote file (trader/broker_quote.json), written by the MT5 project or typed on the page", news="stored official calendar (trader/events)"),

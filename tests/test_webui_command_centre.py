@@ -271,6 +271,35 @@ class CoreCandidate(unittest.TestCase):
         self.assertIsNone(cc.size_plan(cc.adapt_core(self.core(), self.RESULT), quote("stale"), 10000.0, PROFILE, LIMITS))
 
 
+class TerminalNodes(unittest.TestCase):
+    def res(self, biases):
+        zone = lambda m: dict(mid=m)   # noqa: E731
+        setup = {tf: dict(bias=b, atr=10.0, sup=[zone(1990.0)], res=[zone(2010.0)]) for tf, b in biases.items()}
+        return dict(price=2000.0, setup=setup, asof=NOW)
+
+    def test_five_nodes_per_market_and_a_weighted_direction(self):
+        r = cc.node_rows(self.res(dict.fromkeys(("15m", "1h", "4h", "1d", "1w"), "bullish")), "GOLD", "GC=F")
+        self.assertEqual(len(r["nodes"]), 5)
+        self.assertEqual(r["direction"], "BULLISH")
+        self.assertEqual(r["nodes"][0]["near"]["side"], "support")
+        r = cc.node_rows(self.res(dict(zip(("15m", "1h", "4h", "1d", "1w"), ("bullish", "bullish", "neutral", "bearish", "bearish")))), "GOLD", "GC=F")
+        self.assertEqual(r["direction"], "BEARISH")          # the daily and weekly charts carry weight 3 each
+        r = cc.node_rows(self.res(dict(zip(("15m", "1h", "4h", "1d", "1w"), ("bullish", "bearish", "neutral", "neutral", "neutral")))), "GOLD", "GC=F")
+        self.assertEqual(r["direction"], "MIXED")
+
+    def test_a_missing_timeframe_or_market_is_marked_not_invented(self):
+        r = cc.node_rows(self.res(dict.fromkeys(("1h", "4h", "1d", "1w"), "bullish")), "GOLD", "GC=F")
+        self.assertFalse(r["nodes"][0]["available"])
+        self.assertIsNone(cc.node_rows(None, "BITCOIN", "BTC-USD"))
+
+    def test_upcoming_is_sorted_and_marks_a_missing_event(self):
+        up = cc.upcoming_list(NOW, [])
+        ts = [u["ts"] for u in up if u["ts"] is not None]
+        self.assertEqual(ts, sorted(ts))
+        self.assertEqual(up[-1]["note"], "none stored")
+        self.assertTrue(all(u["ts"] > NOW for u in up if u["ts"]))
+
+
 class Library(unittest.TestCase):
     def test_every_strategy_has_the_required_fields_and_none_claims_validation(self):
         for s in cc.LIBRARY:
