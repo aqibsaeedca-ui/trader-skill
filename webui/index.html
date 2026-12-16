@@ -31,6 +31,9 @@ nav h2{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--
 .tguards{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.tchip{font-size:12px;border:1px solid #2a3344;border-radius:999px;padding:3px 10px;background:#0b0f18;color:#cdd5e0}
 .tchip.ok{border-color:#1f6b4d;color:#3ddc97}.tchip.bad{border-color:#7a2a33;color:#ff8a95}.tchip b{letter-spacing:.08em;font-size:10px;color:#8a94a3;margin-right:4px}
 .tdet{margin-top:14px}
+.srsvg{width:100%;height:auto;display:block}.srcol{fill:var(--panel2,#0000000d);stroke:var(--line,#8884);stroke-width:1}.srh{font-size:12px;font-weight:700;fill:var(--mute,#888)}.srl{font-size:10.5px;font-weight:700}.sra{font-size:10px;fill:var(--mute,#888)}.srgrid{stroke:var(--line,#8883);stroke-width:.5;stroke-dasharray:2 4}
+.srres{stroke:#d9534f;stroke-width:1.6}.srsup{stroke:#2e9e5b;stroke-width:1.6}.srresz{fill:#d9534f26}.srsupz{fill:#2e9e5b26}.srrest{fill:#d9534f}.srsupt{fill:#2e9e5b}.srpx{stroke:#e0a800;stroke-width:1.5;stroke-dasharray:6 3}.srpxt{font-size:11px;font-weight:700;fill:#e0a800}
+tr.srr td:first-child{color:#d9534f;font-weight:700}tr.srs td:first-child{color:#2e9e5b;font-weight:700}
 .tsec{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--mute);margin:14px 2px 2px;font-weight:700}
 .tq td.sub{font-size:12px;line-height:1.4;max-width:380px}
 .tbook{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;margin:10px 0}
@@ -1565,9 +1568,9 @@ function showCC(){
     '<div class="rs-meta"><button class="run" id="ccgo" type="button">ANALYSE GOLD &amp; GENERATE PLAN</button><span class="chip" id="ccstamp">not analysed yet</span></div><div id="ccbody"></div></div>';
   $('#ccgo').onclick = () => ccLoad(false);
   ccLoad(false);
-  bookLoad('GC=F'); bookLoad('BTC-USD'); quantLoad();
+  bookLoad('GC=F'); bookLoad('BTC-USD'); quantLoad(); srLoad();
   let sec = 0;
-  alertTimer = setInterval(() => { if (!$('#ccbody')) return; ccTick(); sec++; if (sec % 5 === 0) bookLoad('BTC-USD'); if (sec % 60 === 0) quantLoad(); if (window.ccNextAt && Date.now() >= window.ccNextAt) ccLoad(true); }, 1000);
+  alertTimer = setInterval(() => { if (!$('#ccbody')) return; ccTick(); sec++; if (sec % 5 === 0) bookLoad('BTC-USD'); if (sec % 60 === 0) quantLoad(); if (sec % 120 === 0) srLoad(); if (window.ccNextAt && Date.now() >= window.ccNextAt) ccLoad(true); }, 1000);
 }
 let ccBusy = false;
 async function ccLoad(light){
@@ -1583,7 +1586,7 @@ async function ccLoad(light){
     $('#ccstamp').textContent = (cc.light ? 'live data' : 'analysed') + ' ' + String(cc.created).replace('T', ' ').slice(0, 19) + ' UTC';
     $('#ccbody').innerHTML = renderCC(cc);
     const q = $('#ccquote'); if (q) q.onsubmit = ccQuote;
-    window.ccNextAt = Date.now() + 15000; ccBookRender(); ccQuantRender(); ccTick();
+    window.ccNextAt = Date.now() + 15000; ccBookRender(); ccQuantRender(); ccSRRender(); ccTick();
   } catch (e) { $('#ccbody').innerHTML = '<div class="note err">Could not reach the console: ' + esc(e.message) + '</div>'; }
   finally { if (!light) ccBusy = false; if (btn) { btn.disabled = false; btn.innerHTML = 'ANALYSE GOLD &amp; GENERATE PLAN'; } }
 }
@@ -1594,6 +1597,48 @@ async function ccQuote(e){
     const j = await r.json(); if (!r.ok) throw new Error(j.error || 'error');
     ccLoad(false);
   } catch (err) { $('#ccqmsg').textContent = 'Not saved: ' + err.message; }
+}
+window.ccSR = null;
+async function srLoad(){
+  try { const r = await fetch('/api/levels'); const j = await r.json(); window.ccSR = r.ok ? j : {error: j.error || 'error'}; } catch (e) { window.ccSR = {error: e.message}; }
+  ccSRRender();
+}
+function ccSRRender(){
+  const box = $('#ccsr'); if (!box) return;
+  const S = window.ccSR;
+  if (!S) { box.innerHTML = '<div class="rs-card"><h4>Support and resistance</h4><div class="sub">Loading…</div></div>'; return; }
+  if (S.error) { box.innerHTML = '<div class="rs-card"><h4>Support and resistance</h4><div class="note err">' + esc(S.error) + '</div></div>'; return; }
+  const N = (v, dp = 2) => v == null ? 'n/a' : Number(v).toLocaleString('en-US', {minimumFractionDigits: dp, maximumFractionDigits: dp});
+  const price = S.price, span = 0.12, lo = price * (1 - span), hi = price * (1 + span);
+  const W = 760, H = 460, top = 24, bot = 12, colW = (W - 70) / S.timeframes.length;
+  const y = p => top + (hi - p) / (hi - lo) * (H - top - bot);
+  let svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" class="srsvg" role="img" aria-label="Gold support and resistance ladder by timeframe">';
+  S.timeframes.forEach((t, c) => {
+    const x0 = 60 + c * colW;
+    svg += '<text x="' + (x0 + colW / 2) + '" y="14" text-anchor="middle" class="srh">' + esc(t.name) + '</text>';
+    svg += '<rect x="' + (x0 + 2) + '" y="' + top + '" width="' + (colW - 4) + '" height="' + (H - top - bot) + '" class="srcol"/>';
+    const items = ((t.resistance || []).concat(t.support || [])).filter(z => z.mid >= lo && z.mid <= hi).map(z => ({z: z, yy: y(z.mid)})).sort((a, b) => a.yy - b.yy);
+    let prev = -99;
+    items.forEach(it => { it.ly = Math.max(it.yy, prev + 13); prev = it.ly; });
+    items.forEach(it => {
+      const z = it.z, cls = z.role === 'resistance' ? 'srres' : 'srsup';
+      const y1 = y(Math.min(z.hi, hi)), y2 = y(Math.max(z.lo, lo));
+      svg += '<rect x="' + (x0 + 4) + '" y="' + Math.min(y1, y2) + '" width="' + (colW - 8) + '" height="' + Math.max(2, Math.abs(y2 - y1)) + '" class="' + cls + 'z"/>';
+      svg += '<line x1="' + (x0 + 4) + '" x2="' + (x0 + colW - 4) + '" y1="' + it.yy + '" y2="' + it.yy + '" class="' + cls + '"/>';
+      svg += '<text x="' + (x0 + colW / 2) + '" y="' + (it.ly - 2) + '" text-anchor="middle" class="srl ' + cls + 't">' + (z.role === 'resistance' ? 'R ' : 'S ') + N(z.mid, 0) + (z.weak ? '?' : ' ×' + z.touches) + '</text>';
+    });
+  });
+  for (let g = Math.ceil(lo / 100) * 100; g <= hi; g += 100) svg += '<text x="54" y="' + (y(g) + 3) + '" text-anchor="end" class="sra">' + g + '</text><line x1="58" x2="' + W + '" y1="' + y(g) + '" y2="' + y(g) + '" class="srgrid"/>';
+  svg += '<line x1="58" x2="' + W + '" y1="' + y(price) + '" y2="' + y(price) + '" class="srpx"/><text x="' + (W - 2) + '" y="' + (y(price) - 3) + '" text-anchor="end" class="srpxt">price ' + N(price) + '</text></svg>';
+  const cols = S.timeframes.map(t => {
+    if (t.error) return '<div class="rs-card"><h4>' + esc(t.name) + '</h4><div class="note err">' + esc(t.error) + '</div></div>';
+    const row = z => '<tr class="' + (z.role === 'resistance' ? 'srr' : 'srs') + '"><td>' + (z.role === 'resistance' ? 'Resistance' : 'Support') + '</td><td><b>' + N(z.mid) + '</b><div class="sub">' + N(z.lo, 0) + ' – ' + N(z.hi, 0) + '</div></td><td>' + (z.weak ? 'single swing (weak)' : z.touches + ' touches') + '</td><td>' + N(z.dist_pct, 1) + '%<div class="sub">' + N(z.dist_atr, 1) + ' ATR</div></td><td class="sub">' + esc(z.last) + '</td></tr>';
+    const ref = t.reference.map(r => '<tr class="' + (r.role === 'resistance' ? 'srr' : 'srs') + '"><td>Reference</td><td><b>' + N(r.price) + '</b></td><td colspan="2" class="sub">' + esc(r.label) + '</td><td class="sub">' + N(r.dist_pct, 1) + '%</td></tr>').join('');
+    return '<div class="rs-card"><h4>' + esc(t.name) + ' <span class="sub">ATR ' + N(t.atr, 1) + ' · history from ' + esc(t.spans) + '</span></h4><table class="in-t"><tr><th></th><th>Level (zone)</th><th>Evidence</th><th>From price</th><th>Last touch</th></tr>' +
+      t.resistance.slice().reverse().map(row).join('') + t.support.map(row).join('') + ref + '</table></div>';
+  }).join('');
+  const conf = S.confluence.length ? '<div class="rs-card"><h4>Where timeframes agree</h4><table class="in-t"><tr><th>Level</th><th></th><th>Timeframes</th><th>What lines up</th></tr>' + S.confluence.map(c => '<tr><td><b>' + N(c.mid) + '</b></td><td>' + (c.role === 'resistance' ? 'Resistance' : 'Support') + ' ' + N(c.dist_pct, 1) + '%</td><td>' + c.timeframes.length + ' of 4</td><td class="sub">' + esc(c.parts.join('; ')) + '</td></tr>').join('') + '</table></div>' : '<div class="sub">No level is shared by two or more timeframes right now.</div>';
+  box.innerHTML = '<div class="tsec">Gold support and resistance (GC=F) · 4-hour, daily, weekly, monthly</div><div class="rs-card">' + svg + '<div class="sub">Price ' + N(price) + ' as of ' + esc(String(S.asof).replace('T', ' ')) + '. Red: resistance above price. Green: support below price. The shaded band is the zone; “×4” is how many separate swings touched it; “?” is a single swing. Only levels within 12% of price are drawn; the tables list all of them, including far monthly levels.</div></div><div class="tbook">' + cols + '</div>' + conf + '<div class="sub">' + esc(S.caution) + '</div>';
 }
 window.ccQuant = null;
 async function quantLoad(){
@@ -1735,7 +1780,7 @@ function renderCC(d){
   const fmtc = t => { const s2 = Math.max(0, Math.round(t - now)), h = Math.floor(s2 / 3600), m2 = Math.floor((s2 % 3600) / 60); return h ? h + ' h ' + m2 + ' min' : m2 + ' min'; };
   const nextHTML = '<div class="rs-card"><h4>What\'s next</h4><table class="in-t">' + T.upcoming.map(u => '<tr><td>' + esc(u.name) + '</td><td>' + (u.ts ? 'in ' + fmtc(u.ts) : esc(u.note || 'n/a')) + '</td></tr>').join('') + '</table></div>';
   const why = '<div class="rs-card"><h4>Why ' + esc(dec) + '?</h4>' + (f.reasons.length ? '<ul>' + f.reasons.map(r => '<li>' + esc(r) + '</li>').join('') + '</ul>' : '') + '<div class="sub">Every check is listed under Details.</div></div>';
-  return price + answer + acct + stage + howto + guards + '<div id="ccbook"></div><div id="ccquant"></div><div class="rs-grid">' + (sizeCard || '') + nextHTML + why + '</div><details class="tdet"><summary><b>Details: market, session, news, structure, strategies and every check</b></summary>' + renderCCDetails(d) + '</details>';
+  return price + answer + acct + stage + howto + guards + '<div id="ccsr"></div><div id="ccbook"></div><div id="ccquant"></div><div class="rs-grid">' + (sizeCard || '') + nextHTML + why + '</div><details class="tdet"><summary><b>Details: market, session, news, structure, strategies and every check</b></summary>' + renderCCDetails(d) + '</details>';
 }
 function renderCCDetails(d){
   const N = (v, dp = 2) => v == null ? 'n/a' : Number(v).toFixed(dp);

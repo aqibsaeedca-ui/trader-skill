@@ -574,6 +574,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, quant_stats.build())
             except (Exception, SystemExit) as e:
                 return self._json(502, {"error": "statistics unavailable: %s" % str(e)[:200]})
+        if path == "/api/levels":
+            import sr_levels
+            try:
+                return self._json(200, sr_levels.build())
+            except (Exception, SystemExit) as e:
+                return self._json(502, {"error": "levels unavailable: %s" % str(e)[:200]})
         if path == "/api/depth":
             import urllib.parse
             sym = urllib.parse.unquote(dict(x.split("=", 1) for x in query.split("&") if "=" in x).get("symbol", "BTC-USD"))[:12]
