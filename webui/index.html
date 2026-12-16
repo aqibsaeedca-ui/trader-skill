@@ -309,7 +309,7 @@ async function init(){
   commands.forEach(c => (groups[c.group] = groups[c.group] || []).push(c));
   const openByDefault = ['Gold', 'Bitcoin'];
   $('#nav').innerHTML = Object.entries(groups).map(([g, cs]) =>
-    '<details class="ng"' + (openByDefault.includes(g) ? ' open' : '') + '><summary>' + esc(g) + ' <span class="n">' + (cs.length + (g === 'Gold' || g === 'Bitcoin' ? 1 : 0) + (g === 'Gold' ? 1 : 0)) + '</span></summary>' + (g === 'Gold' ? '<button data-id="_cc">Gold command centre</button>' : '') + cs.map(c => '<button data-id="' + c.id + '">' + esc(c.title) + '</button>').join('') +
+    '<details class="ng"' + (openByDefault.includes(g) ? ' open' : '') + '><summary>' + esc(g) + ' <span class="n">' + (cs.length + (g === 'Gold' || g === 'Bitcoin' ? 1 : 0) + (g === 'Gold' ? 2 : 0)) + '</span></summary>' + (g === 'Gold' ? '<button data-id="_cc">Gold command centre</button><button data-id="_sr">Support &amp; resistance</button>' : '') + cs.map(c => '<button data-id="' + c.id + '">' + esc(c.title) + '</button>').join('') +
     (g === 'Gold' ? '<button data-id="_alerts">Gold alerts</button>' : '') +
     (g === 'Bitcoin' ? '<button data-id="_btc_alerts">Bitcoin alerts</button>' : '') + '</details>').join('')
     + '<details class="ng"><summary>Data</summary><button data-id="_files">trader/ files</button></details>';
@@ -333,6 +333,7 @@ function show(id){
   history.replaceState(null, '', '#' + id);
   if (alertTimer) { clearInterval(alertTimer); alertTimer = null; }
   if (id === '_cc') return showCC();
+  if (id === '_sr') return showSR();
   if (id === '_alerts') return showAlerts('gold');
   if (id === '_btc_alerts') return showAlerts('btc');
   if (id === '_files') return showFiles();
@@ -1568,9 +1569,9 @@ function showCC(){
     '<div class="rs-meta"><button class="run" id="ccgo" type="button">ANALYSE GOLD &amp; GENERATE PLAN</button><span class="chip" id="ccstamp">not analysed yet</span></div><div id="ccbody"></div></div>';
   $('#ccgo').onclick = () => ccLoad(false);
   ccLoad(false);
-  bookLoad('GC=F'); bookLoad('BTC-USD'); quantLoad(); srLoad();
+  bookLoad('GC=F'); bookLoad('BTC-USD'); quantLoad();
   let sec = 0;
-  alertTimer = setInterval(() => { if (!$('#ccbody')) return; ccTick(); sec++; if (sec % 5 === 0) bookLoad('BTC-USD'); if (sec % 60 === 0) quantLoad(); if (sec % 120 === 0) srLoad(); if (window.ccNextAt && Date.now() >= window.ccNextAt) ccLoad(true); }, 1000);
+  alertTimer = setInterval(() => { if (!$('#ccbody')) return; ccTick(); sec++; if (sec % 5 === 0) bookLoad('BTC-USD'); if (sec % 60 === 0) quantLoad(); if (window.ccNextAt && Date.now() >= window.ccNextAt) ccLoad(true); }, 1000);
 }
 let ccBusy = false;
 async function ccLoad(light){
@@ -1586,7 +1587,7 @@ async function ccLoad(light){
     $('#ccstamp').textContent = (cc.light ? 'live data' : 'analysed') + ' ' + String(cc.created).replace('T', ' ').slice(0, 19) + ' UTC';
     $('#ccbody').innerHTML = renderCC(cc);
     const q = $('#ccquote'); if (q) q.onsubmit = ccQuote;
-    window.ccNextAt = Date.now() + 15000; ccBookRender(); ccQuantRender(); ccSRRender(); ccTick();
+    window.ccNextAt = Date.now() + 15000; ccBookRender(); ccQuantRender(); ccTick();
   } catch (e) { $('#ccbody').innerHTML = '<div class="note err">Could not reach the console: ' + esc(e.message) + '</div>'; }
   finally { if (!light) ccBusy = false; if (btn) { btn.disabled = false; btn.innerHTML = 'ANALYSE GOLD &amp; GENERATE PLAN'; } }
 }
@@ -1599,6 +1600,11 @@ async function ccQuote(e){
   } catch (err) { $('#ccqmsg').textContent = 'Not saved: ' + err.message; }
 }
 window.ccSR = null;
+function showSR(){
+  $('#main').innerHTML = '<div class="card"><h3>GOLD SUPPORT &amp; RESISTANCE</h3><p>Where gold futures (GC=F) have turned before, on the 4-hour, daily, weekly and monthly charts. Display only: nothing here places an order or feeds the decision.</p><div id="ccsr"></div></div>';
+  srLoad();
+  alertTimer = setInterval(() => { if ($('#ccsr')) srLoad(); }, 60000);
+}
 async function srLoad(){
   try { const r = await fetch('/api/levels'); const j = await r.json(); window.ccSR = r.ok ? j : {error: j.error || 'error'}; } catch (e) { window.ccSR = {error: e.message}; }
   ccSRRender();
@@ -1780,7 +1786,7 @@ function renderCC(d){
   const fmtc = t => { const s2 = Math.max(0, Math.round(t - now)), h = Math.floor(s2 / 3600), m2 = Math.floor((s2 % 3600) / 60); return h ? h + ' h ' + m2 + ' min' : m2 + ' min'; };
   const nextHTML = '<div class="rs-card"><h4>What\'s next</h4><table class="in-t">' + T.upcoming.map(u => '<tr><td>' + esc(u.name) + '</td><td>' + (u.ts ? 'in ' + fmtc(u.ts) : esc(u.note || 'n/a')) + '</td></tr>').join('') + '</table></div>';
   const why = '<div class="rs-card"><h4>Why ' + esc(dec) + '?</h4>' + (f.reasons.length ? '<ul>' + f.reasons.map(r => '<li>' + esc(r) + '</li>').join('') + '</ul>' : '') + '<div class="sub">Every check is listed under Details.</div></div>';
-  return price + answer + acct + stage + howto + guards + '<div id="ccsr"></div><div id="ccbook"></div><div id="ccquant"></div><div class="rs-grid">' + (sizeCard || '') + nextHTML + why + '</div><details class="tdet"><summary><b>Details: market, session, news, structure, strategies and every check</b></summary>' + renderCCDetails(d) + '</details>';
+  return price + answer + acct + stage + howto + guards + '<div id="ccbook"></div><div id="ccquant"></div><div class="rs-grid">' + (sizeCard || '') + nextHTML + why + '</div><details class="tdet"><summary><b>Details: market, session, news, structure, strategies and every check</b></summary>' + renderCCDetails(d) + '</details>';
 }
 function renderCCDetails(d){
   const N = (v, dp = 2) => v == null ? 'n/a' : Number(v).toFixed(dp);
